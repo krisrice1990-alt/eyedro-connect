@@ -16,10 +16,17 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import EyedroClient
 from .const import DEFAULT_SCAN_INTERVAL, DOMAIN, REQUEST_TIMEOUT
 from .coordinator import EyedroCoordinator
+from .frontend import async_register_card
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = [Platform.SENSOR]
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Register the bundled dashboard card once, at startup."""
+    await async_register_card(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

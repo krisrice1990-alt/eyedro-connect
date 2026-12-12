@@ -136,6 +136,67 @@ The integration's entities are new, so long-term statistics start fresh
 but that means two pollers hitting the device; prefer a short overlap,
 and never parallel bursts).
 
+## Dashboard card — pick your design
+
+The integration ships with its own dashboard card. No extra download,
+no YAML: install or update the integration, restart Home Assistant,
+and the card is there.
+
+**Add it:**
+
+1. Open the dashboard you want it on and tap **Edit dashboard**
+   (pencil icon, top right).
+2. Tap **Add card**.
+3. Pick **Eyedro** from the card list.
+4. In the card editor, pick your **Design** from the dropdown.
+5. Tap **Save**. The card finds your Eyedro readings by itself.
+
+**The three designs:**
+
+- **Highlights** — live power big at the top with a bar, a graph of
+  today by the hour (kWh per hour), **Today's total** with a projected
+  total for the full day, and **Maximum / Minimum demand** for today.
+  If you enter your electricity rate in the card editor, it also shows
+  **Cost today** and **Current rate**; leave the rate empty and those
+  two tiles stay hidden — the card never invents a price. The graph
+  and today's numbers come from Home Assistant's recorder statistics
+  (the same source as the Energy dashboard), refreshed every few
+  minutes, so they fill in as the day goes on. The
+  projection is a plain estimate: today's use so far scaled up by
+  how much of the day has passed.
+- **Simple** — a clean list: totals, averages, imported / exported /
+  total energy, then each sensor's readings.
+- **Big numbers** — large tiles for total power, imported, exported,
+  total energy, voltage, and current. Good for a wall tablet.
+
+You can switch designs any time: edit the card and change the
+dropdown. Nothing else to redo.
+
+**More than one Eyedro?** The card uses the first unit it finds.
+To point a card at a specific unit, open its editor and fill in
+**Which Eyedro** with the start of that unit's entity ids (for
+example `sensor.solar_`), or set the entity overrides there.
+Entity ids are listed under **Settings → Devices & services →
+Eyedro**.
+
+**YAML instead (optional):**
+
+```yaml
+type: custom:eyedro-card
+design: highlights   # highlights | simple | big
+title: Eyedro        # optional
+rate: 0.17           # optional, price per kWh — enables cost tiles
+currency: "$"        # optional
+# entity_prefix: sensor.solar_   # optional, multi-device homes
+```
+
+If the card does not appear in the Add-card list right after
+installing or updating, restart Home Assistant and hard-refresh the
+browser/app once. On YAML-mode dashboards, also add
+`/eyedro-static/eyedro-card.js` as a **module** resource in your
+dashboard YAML — storage-mode dashboards (the default) need no
+resource step.
+
 ## Energy dashboard
 
 In **Settings → Dashboards → Energy**, add **Energy imported** as grid
