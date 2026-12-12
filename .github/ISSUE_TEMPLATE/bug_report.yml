@@ -1,0 +1,105 @@
+name: Bug report
+description: Something is not working with the Eyedro integration
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Two files make almost every report fixable:
+
+        1. **Debug log** — in Home Assistant: **Settings → Devices & services → Eyedro**,
+           open the three-dot menu, tap **Enable debug logging**, wait 1–2 minutes
+           (or make the problem happen), then **Disable debug logging** and
+           download the log file Home Assistant offers.
+        2. **Diagnostics** — same three-dot menu → **Download diagnostics**.
+
+        Attach both files below. The diagnostics file has your device's IP
+        address removed, and this integration stores no password or account.
+        The debug log may contain the device's local IP address — check it
+        before posting if that bothers you.
+  - type: dropdown
+    id: model
+    attributes:
+      label: Eyedro model
+      description: Printed on the unit, or "Not sure" is fine
+      options:
+        - EYEFI-1
+        - EYEFI-2
+        - EYEFI-3
+        - EYEFI-4
+        - EYEDRO-HOME
+        - EB-EW-E2
+        - EB-EW-E3
+        - Other
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version (if you know it)
+      placeholder: "Leave blank if you don't know"
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      description: Settings → About
+      placeholder: "2026.12.0"
+    validations:
+      required: true
+  - type: input
+    id: integration_version
+    attributes:
+      label: Eyedro integration version
+      description: Shown on the Eyedro card in Settings → Devices & services
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: port
+    attributes:
+      label: Port the device answers on
+      description: Newer models use 80, EYEFI-2 era models usually 8080. "Not sure" is fine — the diagnostics file says.
+      options:
+        - "80"
+        - "8080"
+        - Other
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: channels
+    attributes:
+      label: How many current sensors (channels)?
+      options:
+        - "1"
+        - "2"
+        - "3"
+        - "4"
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you got instead. Plain words are fine.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Debug log and diagnostics
+      description: Drag the debug log file and the diagnostics file into this box, or paste the log text here.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before you send
+      options:
+        - label: I attached the debug log and the diagnostics file (or explained why I couldn't)
+          required: true
+        - label: I checked the log for anything I don't want public
+          required: true

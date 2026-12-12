@@ -1,0 +1,42 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "This Eyedro device (host and port) is already configured.",
+      "reconfigure_successful": "Reconfiguration successful."
+    },
+    "error": {
+      "cannot_connect": "Could not reach the device. Check the IP address, that it is powered and on the same network, and the port (80 for newer models, 8080 for Gen5 / EYEFI-2).",
+      "invalid_response": "Something answered at that address, but it was not Eyedro /getdata data. Check the IP and port."
+    },
+    "step": {
+      "reconfigure": {
+        "data": {
+          "host": "Host / IP address",
+          "port": "Port (optional)"
+        },
+        "description": "Update the monitor's address if its IP changed. A DHCP reservation in your router prevents this.",
+        "title": "Reconfigure Eyedro energy monitor"
+      },
+      "user": {
+        "data": {
+          "host": "Host / IP address",
+          "name": "Name",
+          "port": "Port (optional)"
+        },
+        "description": "Enter the monitor's IP address on your local network. Leave the port empty to try 80, then 8080 automatically. Gen5 / EYEFI-2 devices typically use 8080 and must connect to MyEyedro once before the local API works.",
+        "title": "Add Eyedro energy monitor"
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "scan_interval": "Poll interval"
+        },
+        "description": "How often to poll the device. Default 10 seconds, the same as the community YAML workaround. One request per poll; longer intervals load the device less but give coarser energy totals.",
+        "title": "Eyedro options"
+      }
+    }
+  }
+}

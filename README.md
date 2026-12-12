@@ -1,0 +1,243 @@
+# Eyedro for Home Assistant
+
+A Home Assistant custom integration for Eyedro electricity monitors, using
+Eyedro's documented **local** API. No cloud account is used by this
+integration, and nothing leaves your network.
+
+> **Beta status — please read.** This integration was built against
+> Eyedro's published local API documentation and mock-device tests. It has
+> **not yet been proven on real Eyedro hardware**. If you own an Eyedro
+> monitor and try this, a report of what worked (model, port, channel
+> count) or what broke would be very welcome.
+
+## Supported models
+
+Built for the Wi-Fi/Ethernet electricity monitors that expose the local
+`/getdata` API:
+
+| Model | Status |
+|---|---|
+| EYEFI-1 / EYEFI-2 / EYEFI-3 / EYEFI-4 | Expected to work (documented API), untested on hardware |
+| EYEDRO-HOME (EMx.ENWI.2E) | Expected to work (documented API), untested on hardware |
+| Business models EB-EW-E2 / EB-EW-E3 | Should work — same documented format — untested |
+
+Not supported: flow meters, temperature monitors, and non-Wi-Fi wireless
+mesh models, which do not expose this local API.
+
+## How it works
+
+The integration polls `http://<device-ip>/getdata` on your local network —
+one request per poll, shared by all entities (parallel requests have been
+reported to crash a device's local API, so this integration never makes
+them). Default poll interval is 10 seconds — the same as the community
+YAML workaround's `scan_interval: 10` — adjustable from 10 to 300
+seconds in the integration options if you want to poll less often. One
+single request every 10 seconds is what forum users already ran; the
+reported device crash came from parallel requests, which this
+integration never makes. If the device stops answering,
+entities become unavailable (never a fake zero) and polling backs off
+until it returns.
+
+Port: newer (Gen6+) devices serve the API on port **80** by default, with
+8080 kept for compatibility. Gen5 / EYEFI-2 era devices typically use
+port **8080**, and need to connect to MyEyedro **once** before the local
+API is enabled. During setup you can leave the port empty and the
+integration will try 80, then 8080, and remember which one worked.
+
+## Installation
+
+### HACS (custom repository)
+
+1. In HACS, open the three-dot menu → **Custom repositories**.
+2. Add this repository's URL, category **Integration**.
+3. Install **Eyedro**, then restart Home Assistant.
+
+### Manual
+
+Copy `custom_components/eyedro/` into your Home Assistant
+`config/custom_components/` folder and restart Home Assistant.
+
+## Setup
+
+1. Find the monitor's IP address in your router's client list. Give it a
+   **DHCP reservation** so the address does not change — the local API
+   returns no serial number, so the integration identifies the device by
+   host and port. (If the address does change, use **Reconfigure** on the
+   integration.)
+2. In Home Assistant: **Settings → Devices & services → Add integration →
+   Eyedro**.
+3. Enter the IP address. Leave the port empty unless you know it.
+4. Name it something useful if you have more than one unit (for example
+   "Grid" and "Solar"). Multiple units are supported — add the
+   integration once per device.
+
+## Entities
+
+Per current sensor (channel), auto-detected from the device response —
+1, 2, 3, or 4 channels, however many the device reports:
+
+- **Channel N Power** (W, signed)
+- **Channel N Voltage** (V)
+- **Channel N Current** (A)
+- **Channel N Power factor** (%)
+
+Totals and averages across all channels:
+
+- **Total power** (W, signed)
+- **Total current** (A)
+- **Average voltage** (V)
+- **Average power factor** (%)
+- **Energy imported** (kWh, `total_increasing`) — integrated from positive
+  total power
+- **Energy exported** (kWh, `total_increasing`) — integrated from negative
+  total power
+- **Total energy** (kWh, `total`) — net energy integrated from signed
+  total power, so it rises while importing and falls while exporting,
+  exactly like the YAML workaround's Riemann-sum sensor. It is
+  deliberately **not** `total_increasing`: a total that can go down
+  would be misread by Home Assistant as a meter reset. It displays
+  rounded to 2 decimals (the YAML used `round: 2`); the stored value
+  keeps full precision.
+
+Energy totals survive Home Assistant restarts. Time when the device or
+Home Assistant is offline is **not** counted as consumption or export —
+the totals simply pause and resume.
+
+One diagnostic entity:
+
+- **Last successful update** (timestamp, in the device's Diagnostic
+  section) — when the monitor last answered. If readings look stuck,
+  check this first: if the time keeps advancing, the device is fine
+  and the load is just steady; if it stops, the device or network is
+  the problem. It stays visible even while the device is unreachable.
+
+## Coming from the YAML workaround?
+
+Everything in the community thread's YAML (and its Node-RED flow) is in
+this integration — nothing is lost by switching:
+
+| YAML / Node-RED | This integration | Notes |
+|---|---|---|
+| REST `http://<ip>:8080/getdata`, `scan_interval: 10` | Built-in polling, 10 s default | One request per poll, all entities from it. Port 80 is also tried automatically (newer models). |
+| Eyedro total power (kW) | **Total power** (W) | Same value, different unit: 1.92 kW = 1920 W. Home Assistant can show it in kW from the entity settings if you prefer. |
+| Eyedro total current (A) | **Total current** (A) | Same sum, any channel count (YAML was hard-coded to 2). |
+| Eyedro average voltage (V) | **Average voltage** (V) | Same mean, any channel count. |
+| Eyedro average power factor (%) | **Average power factor** (%) | Same formula, any channel count. |
+| Eyedro total energy (Riemann sum, kWh) | **Total energy** (kWh, net) | Same signed integration. New here: it restores across restarts and offline gaps are not counted. |
+| Node-RED per-channel PF / V / A / kW (channels 1–3) | **Channel N Power factor / Voltage / Current / Power** | Power factor is % here instead of a 0–1 ratio, power is W instead of kW; Home Assistant converts display units. Channels are auto-detected, not fixed at 3. |
+| — (not in the YAML) | **Energy imported** + **Energy exported** | The net total split into its two directions, for the Energy dashboard. |
+| Second Eyedro: duplicate-key errors | Add the integration again | Each unit gets its own device and entities; unique IDs are prefixed with the unit's address instead of one shared `eyedro_total_power`. |
+
+One thing that does not carry over: your old YAML entities' history.
+The integration's entities are new, so long-term statistics start fresh
+(you can keep the YAML sensors running alongside during a transition —
+but that means two pollers hitting the device; prefer a short overlap,
+and never parallel bursts).
+
+## Energy dashboard
+
+In **Settings → Dashboards → Energy**, add **Energy imported** as grid
+consumption and **Energy exported** as return to grid. That pair is the
+Energy-dashboard choice — do not use **Total energy** there: it is the
+net figure (imported minus exported), kept for parity with the YAML
+workaround. Which of imported/exported is meaningful depends on where
+the current sensors are clamped (see below).
+
+## Sign and current-sensor direction — important
+
+Power is signed. What positive and negative mean depends on which way the
+current sensors (CTs) face and what they are clamped around:
+
+- One unit clamped on the main feed measures **net** flow: positive is
+  importing from the grid, negative is exporting (for example solar
+  surplus). It cannot separate "house consumption" from "solar
+  production" on its own.
+- One unit clamped only on a solar feed measures production; the sign
+  depends on CT direction, and you may see production as negative power.
+  If so, either flip the CTs or use the exported total as your solar
+  production in the Energy dashboard.
+- To measure grid **and** solar separately, you need two units (or a
+  multi-channel unit with channels on each feed — note the totals here sum
+  all channels of one unit).
+
+If your numbers look backwards, check CT direction first.
+
+## Security note
+
+Eyedro's local API has **no authentication** — anyone on your local
+network can read it. That is the device's design, not something this
+integration adds. Never port-forward the device or expose it to the
+internet.
+
+## Something wrong? Get debug logs in 1 minute
+
+If anything misbehaves, these two files are what fixes it. Both come
+from the same menu, no YAML, no restart:
+
+1. In Home Assistant: **Settings → Devices & services → Eyedro**.
+2. Open the **three-dot menu** (top right, or next to the Eyedro entry)
+   and tap **Enable debug logging**.
+3. Wait **1–2 minutes**, or do whatever makes the problem happen.
+4. Same menu → **Disable debug logging**. Home Assistant then offers
+   the log file for download — save it.
+5. Same menu → **Download diagnostics**. Save that file too.
+6. Open a GitHub issue on this repository and attach **both files**.
+   The bug-report form walks you through it.
+
+What is in them:
+
+- **Diagnostics** — integration and Home Assistant versions, your
+  settings (port, poll interval), connection state (last successful
+  update, failed polls, last error), latest readings, and energy
+  totals. Your device's **IP address is removed**. This integration
+  has no account, password, or token, so there are no credentials in
+  either file.
+- **Debug log** — one line per poll (channels, total watts, energy
+  totals), connection failures with the retry backoff, and setup
+  attempts (which port was tried, what answered). It may contain your
+  device's **local IP address** (for example `192.168.1.50`) — that is
+  only reachable inside your home network, but check the file before
+  posting if you would rather not share it.
+
+Turn debug logging off when you are done (step 4 does that): left on,
+it writes a line every poll and uses disk space for nothing.
+
+<details>
+<summary>Fallback: turn debug logging on in YAML instead</summary>
+
+Only needed if the problem happens while Home Assistant is starting,
+before you can tap the menu. Add this to `configuration.yaml` and
+restart Home Assistant, then get the log from **Settings → System →
+Logs**:
+
+```yaml
+logger:
+  logs:
+    custom_components.eyedro: debug
+```
+
+Remove it again when you are done. For everything else, the menu
+button above is the way — it needs no restart and turns itself off.
+
+</details>
+
+## Troubleshooting
+
+- **Cannot connect during setup:** check the IP, that the device is
+  powered and on the same network, and try the other port (80 vs 8080).
+  Gen5 / EYEFI-2 devices must have connected to MyEyedro once before the
+  local API answers.
+- **Invalid response:** something answered at that address, but it was not
+  Eyedro data — most likely the wrong IP or port.
+- **Entities unavailable:** the device stopped answering. Check power and
+  Wi-Fi; entities recover on their own when it returns.
+- **Energy totals look low after an outage:** by design — offline time is
+  not estimated or backfilled.
+
+## References
+
+- Eyedro local API: <https://eyedro.com/local-api-data-integration/>
+- Eyedro `/getdata` sample code:
+  <https://eyedro.com/eyedro-getdata-api-command-sample-code/>
+- Community request this answers:
+  <https://community.home-assistant.io/t/integration-request-eyedro-solar-ready-home-wifi-energy-monitor-eyefi-2/246656>

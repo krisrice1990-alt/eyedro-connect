@@ -1,0 +1,4 @@
+# Keep blank issues allowed: a short report from a real Eyedro owner
+# beats no report because a form got in the way. The bug template
+# above is the easy path and asks for the log + diagnostics files.
+blank_issues_enabled: true
