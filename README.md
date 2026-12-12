@@ -46,9 +46,11 @@ integration will try 80, then 8080, and remember which one worked.
 
 ## Installation
 
-### HACS (custom repository)
+### Marketplace (custom repository)
 
-1. In HACS, open the three-dot menu → **Custom repositories**.
+1. In Home Assistant, open **Settings → Marketplace**, then the
+   three-dot menu → **Custom repositories**.
+   (On Home Assistant older than 2026.11 this is HACS.)
 2. Add this repository's URL, category **Integration**.
 3. Install **Eyedro**, then restart Home Assistant.
 
