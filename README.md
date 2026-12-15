@@ -1,5 +1,9 @@
 # Eyedro for Home Assistant
 
+<!-- ha-marketplace:exclude-start -->
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=krisrice1990-alt&repository=eyedro-connect&category=integration)
+<!-- ha-marketplace:exclude-end -->
+
 A Home Assistant custom integration for Eyedro electricity monitors, using
 Eyedro's documented **local** API. No cloud account is used by this
 integration, and nothing leaves your network.
@@ -44,6 +48,7 @@ port **8080**, and need to connect to MyEyedro **once** before the local
 API is enabled. During setup you can leave the port empty and the
 integration will try 80, then 8080, and remember which one worked.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
 ### Marketplace (custom repository)
@@ -71,6 +76,7 @@ integration will try 80, then 8080, and remember which one worked.
 6. Go to **Settings → Devices & services → Add integration → Eyedro**.
 
 Marketplace above is easier and does all of this for you.
+<!-- ha-marketplace:exclude-end -->
 
 ## Setup
 

@@ -53,7 +53,7 @@ body:
     attributes:
       label: Eyedro integration version
       description: Shown on the Eyedro card in Settings → Devices & services
-      placeholder: "0.2.1"
+      placeholder: "0.2.2"
     validations:
       required: true
   - type: dropdown

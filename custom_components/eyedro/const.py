@@ -4,7 +4,7 @@ DOMAIN = "eyedro"
 
 # Keep in step with manifest.json "version"; used to cache-bust the
 # bundled dashboard card script after upgrades.
-VERSION = "0.2.1"
+VERSION = "0.2.2"
 
 CONF_HOST = "host"
 CONF_PORT = "port"
