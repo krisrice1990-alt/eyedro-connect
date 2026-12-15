@@ -31,9 +31,11 @@ from .api import (
     EyedroClient,
     EyedroError,
     aggregate_readings,
+    ensure_channel_count,
     scrub_host,
 )
 from .const import DOMAIN, MIN_ENERGY_GAP
+from .device_lock import async_device_lock
 from .energy import EnergyIntegrator
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,6 +54,8 @@ class EyedroCoordinator(DataUpdateCoordinator[list[ChannelReading]]):
         entry: ConfigEntry,
         client: EyedroClient,
         scan_interval: int,
+        expected_channel_count: int | None = None,
+        lock_hosts: tuple[str, ...] = (),
     ) -> None:
         super().__init__(
             hass,
@@ -65,6 +69,8 @@ class EyedroCoordinator(DataUpdateCoordinator[list[ChannelReading]]):
         )
         self.entry = entry
         self.client = client
+        self.expected_channel_count = expected_channel_count
+        self._lock_hosts = lock_hosts or (client.host,)
         self._base_interval = scan_interval
         self._consecutive_failures = 0
         # Connection state for diagnostics and the "Last successful
@@ -130,6 +136,7 @@ class EyedroCoordinator(DataUpdateCoordinator[list[ChannelReading]]):
                 "last_error_type": self.last_error_type,
                 "last_error": self.last_error,
                 "channel_count": len(self.data) if self.data else 0,
+                "expected_channel_count": self.expected_channel_count,
             },
             "latest_readings": [
                 {
@@ -163,7 +170,15 @@ class EyedroCoordinator(DataUpdateCoordinator[list[ChannelReading]]):
     async def _async_update_data(self) -> list[ChannelReading]:
         self.last_attempt_time = datetime.now(timezone.utc)
         try:
-            readings = await self.client.async_fetch()
+            async with async_device_lock(self.hass, self._lock_hosts):
+                readings = await self.client.async_fetch()
+            channel_count = ensure_channel_count(
+                readings, self.expected_channel_count
+            )
+            if self.expected_channel_count is None:
+                # Migrated entries may not have a stored count yet; learn it
+                # from the first successful poll and enforce it thereafter.
+                self.expected_channel_count = channel_count
         except EyedroError as err:
             self._consecutive_failures += 1
             backoff = min(

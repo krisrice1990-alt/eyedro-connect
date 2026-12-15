@@ -1,12 +1,13 @@
 {
   "config": {
     "abort": {
-      "already_configured": "This Eyedro device (host and port) is already configured.",
+      "already_configured": "This Eyedro host is already configured. The same device cannot be added again on another port or by hostname/IP.",
       "reconfigure_successful": "Reconfiguration successful."
     },
     "error": {
       "cannot_connect": "Could not reach the device. Check the IP address, that it is powered and on the same network, and the port (80 for newer models, 8080 for Gen5 / EYEFI-2).",
-      "invalid_response": "Something answered at that address, but it was not Eyedro /getdata data. Check the IP and port."
+      "invalid_response": "Something answered at that address, but it was not Eyedro /getdata data. Check the IP and port.",
+      "invalid_host": "Enter only the monitor hostname or IP address, without http://, a path, or a port. Put the port in the port field."
     },
     "step": {
       "reconfigure": {
@@ -14,7 +15,7 @@
           "host": "Host / IP address",
           "port": "Port (optional)"
         },
-        "description": "Update the monitor's address if its IP changed. A DHCP reservation in your router prevents this.",
+        "description": "Update the monitor address if its IP changed. Entities, history, and energy totals are kept. A DHCP reservation in your router prevents address changes.",
         "title": "Reconfigure Eyedro energy monitor"
       },
       "user": {
@@ -23,7 +24,7 @@
           "name": "Name",
           "port": "Port (optional)"
         },
-        "description": "Enter the monitor's IP address on your local network. Leave the port empty to try 80, then 8080 automatically. Gen5 / EYEFI-2 devices typically use 8080 and must connect to MyEyedro once before the local API works.",
+        "description": "Enter the monitor hostname or IP address on your local network, without http://, a path, or a port. Leave the port empty to try 80, then 8080 automatically. Gen5 / EYEFI-2 devices typically use 8080 and must connect to MyEyedro once before the local API works.",
         "title": "Add Eyedro energy monitor"
       }
     }

@@ -4,11 +4,13 @@ DOMAIN = "eyedro"
 
 # Keep in step with manifest.json "version"; used to cache-bust the
 # bundled dashboard card script after upgrades.
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 
 CONF_HOST = "host"
 CONF_PORT = "port"
 CONF_NAME = "name"
+CONF_DEVICE_ID = "device_id"
+CONF_CHANNEL_COUNT = "channel_count"
 
 DEFAULT_NAME = "Eyedro"
 # Matches the community YAML workaround's scan_interval: 10. That is one

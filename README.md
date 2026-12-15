@@ -27,14 +27,14 @@ mesh models, which do not expose this local API.
 ## How it works
 
 The integration polls `http://<device-ip>/getdata` on your local network —
-one request per poll, shared by all entities (parallel requests have been
-reported to crash a device's local API, so this integration never makes
-them). Default poll interval is 10 seconds — the same as the community
-YAML workaround's `scan_interval: 10` — adjustable from 10 to 300
-seconds in the integration options if you want to poll less often. One
-single request every 10 seconds is what forum users already ran; the
-reported device crash came from parallel requests, which this
-integration never makes. If the device stops answering,
+one request per poll, shared by all entities. Parallel requests have been
+reported to crash a device's local API, so setup validation and polling
+for the same host (and hostname/IP aliases that resolve to the same
+address) are serialised. Other software polling the same device at the
+same time can still overlap, so disable any old YAML/REST poller. Default
+poll interval is 10 seconds — the same as the community YAML workaround's
+`scan_interval: 10` — adjustable from 10 to 300 seconds in the integration
+options if you want to poll less often. If the device stops answering,
 entities become unavailable (never a fake zero) and polling backs off
 until it returns.
 
@@ -50,41 +50,54 @@ integration will try 80, then 8080, and remember which one worked.
 
 1. In Home Assistant, open **Settings → Marketplace**, then the
    three-dot menu → **Custom repositories**.
-2. Add this repository's URL, category **Integration**.
+2. Add `https://github.com/krisrice1990-alt/eyedro-connect`, category
+   **Integration**.
 3. Install **Eyedro**, then restart Home Assistant.
+4. Go to **Settings → Devices & services → Add integration → Eyedro**.
 
 ### Manual
 
-1. Open your Home Assistant config folder.
-2. If there is no folder called `custom_components` in it, create one.
-   That is normal — it only exists once you install a custom
-   integration.
-3. Put the `eyedro` folder inside it, so you end up with
-   `config/custom_components/eyedro/` and the files like
-   `manifest.json` are inside the `eyedro` folder, not loose in
-   `custom_components`.
-4. Restart Home Assistant.
+1. Open your Home Assistant **config** folder — the folder containing
+   `configuration.yaml`.
+2. If there is no `custom_components` folder inside it, create one.
+   That is normal — it only exists once you install a custom integration.
+3. Copy the whole `eyedro` folder from this repository's
+   `custom_components/` folder into `config/custom_components/`.
+4. Check the result is exactly
+   `config/custom_components/eyedro/manifest.json`. It must not be
+   `config/custom_components/eyedro/eyedro/manifest.json`, and do not copy
+   only the files inside `eyedro` loose into `custom_components`.
+5. Restart Home Assistant.
+6. Go to **Settings → Devices & services → Add integration → Eyedro**.
 
 Marketplace above is easier and does all of this for you.
 
 ## Setup
 
 1. Find the monitor's IP address in your router's client list. Give it a
-   **DHCP reservation** so the address does not change — the local API
-   returns no serial number, so the integration identifies the device by
-   host and port. (If the address does change, use **Reconfigure** on the
-   integration.)
+   **DHCP reservation** so the address does not change. The local API
+   returns no serial number, so the integration stores a stable identity
+   for the config entry; if the address does change, use **Reconfigure**
+   and the existing device, entities, history, and energy totals are kept.
 2. In Home Assistant: **Settings → Devices & services → Add integration →
    Eyedro**.
-3. Enter the IP address. Leave the port empty unless you know it.
+3. Enter only the hostname or IP address — for example `192.168.1.50` or
+   `eyedro.local`. Do not include `http://`, a path, or a port in the host
+   field. Leave the port empty unless you know it.
 4. Name it something useful if you have more than one unit (for example
-   "Grid" and "Solar"). Multiple units are supported — add the
-   integration once per device.
+   "Grid" and "Solar"). Multiple different units are supported — add the
+   integration once per device. The same host cannot be added again on the
+   other port, and a hostname/IP pair for the same device is blocked when
+   it resolves to the same address.
 
 ## Entities
 
-Per current sensor (channel), auto-detected from the device response —
-1, 2, 3, or 4 channels, however many the device reports:
+Per current sensor (channel), detected during setup — 1, 2, 3, or 4
+channels. The channel count is then locked for that config entry: if a
+later response reports a different count, entities become unavailable
+instead of totals silently shrinking or growing. If you replace the
+hardware or legitimately change the channel count, use **Reconfigure** so
+the new count is validated and stored.
 
 - **Channel N Power** (W, signed)
 - **Channel N Voltage** (V)
@@ -136,7 +149,7 @@ this integration — nothing is lost by switching:
 | Eyedro total energy (Riemann sum, kWh) | **Total energy** (kWh, net) | Same signed integration. New here: it restores across restarts and offline gaps are not counted. |
 | Node-RED per-channel PF / V / A / kW (channels 1–3) | **Channel N Power factor / Voltage / Current / Power** | Power factor is % here instead of a 0–1 ratio, power is W instead of kW; Home Assistant converts display units. Channels are auto-detected, not fixed at 3. |
 | — (not in the YAML) | **Energy imported** + **Energy exported** | The net total split into its two directions, for the Energy dashboard. |
-| Second Eyedro: duplicate-key errors | Add the integration again | Each unit gets its own device and entities; unique IDs are prefixed with the unit's address instead of one shared `eyedro_total_power`. |
+| Second Eyedro: duplicate-key errors | Add the integration again | Each unit gets its own device and entities; unique IDs are prefixed with the unit's stable device ID instead of one shared `eyedro_total_power`. |
 
 One thing that does not carry over: your old YAML entities' history.
 The integration's entities are new, so long-term statistics start fresh
@@ -298,8 +311,16 @@ button above is the way — it needs no restart and turns itself off.
   powered and on the same network, and try the other port (80 vs 8080).
   Gen5 / EYEFI-2 devices must have connected to MyEyedro once before the
   local API answers.
+- **Invalid host:** enter only the hostname or IP address. Remove
+  `http://`, any `/path`, and any `:port` from the host field; put the port
+  in the separate port field or leave it empty.
+- **Already configured:** that host/device is already added. Do not add it
+  again on port 80 and 8080, or once by hostname and once by IP. Use
+  **Reconfigure** on the existing entry if its address changed.
 - **Invalid response:** something answered at that address, but it was not
-  Eyedro data — most likely the wrong IP or port.
+  plausible Eyedro data — most likely the wrong IP or port, an unsupported
+  model, or a channel count different from setup. If the hardware/channel
+  count legitimately changed, use **Reconfigure**.
 - **Entities unavailable:** the device stopped answering. Check power and
   Wi-Fi; entities recover on their own when it returns.
 - **Energy totals look low after an outage:** by design — offline time is

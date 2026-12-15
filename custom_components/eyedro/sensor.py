@@ -29,9 +29,10 @@ from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import AggregateReading, ChannelReading
+from .api import AggregateReading, ChannelReading, format_host_for_url
 from .const import DEFAULT_NAME, DOMAIN
 from .coordinator import EyedroCoordinator
+from .identity import stable_device_id
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -186,14 +187,18 @@ class EyedroBaseSensor(CoordinatorEntity[EyedroCoordinator], SensorEntity):
     def __init__(self, coordinator: EyedroCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)
         self._entry = entry
+        self._device_id = stable_device_id(
+            entry.data, entry.unique_id, entry.entry_id
+        )
         name = entry.data.get(CONF_NAME, DEFAULT_NAME)
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry.unique_id or entry.entry_id)},
+            identifiers={(DOMAIN, self._device_id)},
             name=name,
             manufacturer="Eyedro",
             model="Energy Monitor",
             configuration_url=(
-                f"http://{entry.data[CONF_HOST]}:{entry.data[CONF_PORT]}"
+                f"http://{format_host_for_url(entry.data[CONF_HOST])}"
+                f":{entry.data[CONF_PORT]}"
             ),
         )
 
@@ -214,7 +219,7 @@ class EyedroChannelSensor(EyedroBaseSensor):
         self.entity_description = description
         self._channel_index = channel_index
         self._attr_unique_id = (
-            f"{entry.unique_id}_channel_{channel_index + 1}_{description.key}"
+            f"{self._device_id}_channel_{channel_index + 1}_{description.key}"
         )
         self._attr_name = f"Channel {channel_index + 1} {description.name}"
 
@@ -247,11 +252,9 @@ class EyedroAggregateSensor(EyedroBaseSensor):
     ) -> None:
         super().__init__(coordinator, entry)
         self.entity_description = description
-        # e.g. "<host>:<port>_total_power". The YAML used a bare
-        # "eyedro_total_power" unique_id, which is exactly why a second
-        # Eyedro could not be added with it; prefixing with the device
-        # address keeps every unit's entities distinct.
-        self._attr_unique_id = f"{entry.unique_id}_{description.key}"
+        # Prefix with the stable device_id, not the current address, so
+        # Reconfigure keeps the same entity registry entries and history.
+        self._attr_unique_id = f"{self._device_id}_{description.key}"
         self._attr_name = description.name
 
     @property
@@ -292,14 +295,14 @@ class EyedroEnergySensor(EyedroBaseSensor, RestoreSensor):
         self._kind = kind
         if kind == "total":
             self._attr_name = "Total energy"
-            self._attr_unique_id = f"{entry.unique_id}_total_energy"
+            self._attr_unique_id = f"{self._device_id}_total_energy"
             self._attr_state_class = SensorStateClass.TOTAL
             # The YAML Riemann sensor used round: 2. Display rounds to
             # 2 decimals here too; the stored value keeps full precision.
             self._attr_suggested_display_precision = 2
         else:
             self._attr_name = f"Energy {kind}"
-            self._attr_unique_id = f"{entry.unique_id}_energy_{kind}"
+            self._attr_unique_id = f"{self._device_id}_energy_{kind}"
             self._attr_state_class = SensorStateClass.TOTAL_INCREASING
             self._attr_suggested_display_precision = 3
 
@@ -357,7 +360,7 @@ class EyedroLastUpdateSensor(EyedroBaseSensor):
     ) -> None:
         super().__init__(coordinator, entry)
         self._attr_name = "Last successful update"
-        self._attr_unique_id = f"{entry.unique_id}_last_successful_update"
+        self._attr_unique_id = f"{self._device_id}_last_successful_update"
 
     @property
     def available(self) -> bool:

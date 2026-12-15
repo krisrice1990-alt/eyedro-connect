@@ -23,8 +23,10 @@ unit-tested on its own.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
+import json
 import logging
-import math
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -47,8 +49,102 @@ except ImportError:  # pragma: no cover - exercised only outside HA
     aiohttp = None  # type: ignore[assignment]
     _CONNECTION_ERRORS = (TimeoutError, OSError)
 
-# Sanity bound: real Eyedro electricity monitors have 1-4 current sensors.
-MAX_CHANNELS = 16
+# Supported Eyedro electricity monitors have 1-4 current sensors.
+MAX_CHANNELS = 4
+# A valid /getdata response is tiny. Cap the body so a wrong local service
+# cannot make Home Assistant buffer an arbitrarily large response.
+MAX_RESPONSE_BYTES = 65_536
+
+# Generous physical bounds for documented electricity readings. These are
+# deliberately wider than residential models so legitimate business/3-phase
+# hardware is not rejected, while nonsense from the wrong service or a
+# corrupt response cannot enter totals or energy integration.
+_MAX_POWER_FACTOR_MILLI = 1000
+_MAX_VOLTAGE_CENTIVOLTS = 100_000  # 1,000 V
+_MAX_CURRENT_MILLIAMPS = 5_000_000  # 5,000 A
+_MAX_POWER_WATTS = 2_000_000
+_POWER_TOLERANCE_RATIO = 1.10
+_POWER_TOLERANCE_WATTS = 25.0
+
+_HOST_LABEL_RE = re.compile(r"^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$")
+
+
+class EyedroInvalidHostError(ValueError):
+    """The supplied host is not a bare hostname or IP address."""
+
+
+def normalize_host(value: Any) -> str:
+    """Return a canonical bare hostname/IP, or raise EyedroInvalidHostError.
+
+    Accepts IPv4, bare or bracketed IPv6, and DNS/mDNS hostnames. Rejects
+    URLs, paths, ports, credentials, whitespace, and ambiguous numeric forms
+    so config flow can show a clear invalid-host error instead of building a
+    nonsense URL or leaking a URL-parser exception.
+    """
+    if not isinstance(value, str):
+        raise EyedroInvalidHostError("host must be text")
+    host = value.strip()
+    if not host:
+        raise EyedroInvalidHostError("host is empty")
+    if any(ord(char) <= 32 or ord(char) == 127 for char in host):
+        raise EyedroInvalidHostError("host contains whitespace or control characters")
+    if "://" in host or any(char in host for char in "/\\?#@"):
+        raise EyedroInvalidHostError("enter only the hostname or IP address")
+    if "%" in host:
+        raise EyedroInvalidHostError("IPv6 zone identifiers are not supported")
+
+    # Bracketed IPv6 is accepted as input, but stored bare; URL formatting
+    # adds brackets back where they are required.
+    if host.startswith("[") or host.endswith("]"):
+        if not (host.startswith("[") and host.endswith("]")):
+            raise EyedroInvalidHostError("malformed bracketed IPv6 address")
+        host = host[1:-1]
+        try:
+            address = ipaddress.IPv6Address(host)
+            if address.ipv4_mapped is not None:
+                return str(address.ipv4_mapped)
+            return address.compressed
+        except ValueError as err:
+            raise EyedroInvalidHostError("malformed bracketed IPv6 address") from err
+
+    try:
+        address = ipaddress.ip_address(host)
+        if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+            return str(address.ipv4_mapped)
+        return address.compressed
+    except ValueError:
+        pass
+
+    if ":" in host:
+        raise EyedroInvalidHostError("enter the port separately, not in the host")
+
+    # Reject ambiguous numeric forms such as 192.168.1, 999.1.1.1, or a
+    # bare integer. Some resolvers interpret those differently from a plain
+    # IPv4 address, which would also weaken duplicate detection.
+    if re.fullmatch(r"[0-9.]+", host):
+        raise EyedroInvalidHostError("malformed IP address")
+
+    hostname = host[:-1] if host.endswith(".") else host
+    if not hostname or hostname.endswith(".") or ".." in hostname:
+        raise EyedroInvalidHostError("malformed hostname")
+    try:
+        ascii_hostname = hostname.encode("idna").decode("ascii").lower()
+    except UnicodeError as err:
+        raise EyedroInvalidHostError("malformed hostname") from err
+    if len(ascii_hostname) > 253:
+        raise EyedroInvalidHostError("hostname is too long")
+    labels = ascii_hostname.split(".")
+    if any(not _HOST_LABEL_RE.fullmatch(label) for label in labels):
+        raise EyedroInvalidHostError("malformed hostname")
+    if labels[-1].isdigit():
+        raise EyedroInvalidHostError("malformed hostname")
+    return ascii_hostname
+
+
+def format_host_for_url(host: str) -> str:
+    """Format a stored host for a URL, bracketing IPv6 addresses."""
+    normalized = normalize_host(host)
+    return f"[{normalized}]" if ":" in normalized else normalized
 
 
 def scrub_host(text: str, host: str | None) -> str:
@@ -61,7 +157,18 @@ def scrub_host(text: str, host: str | None) -> str:
     """
     if not host:
         return text
-    return text.replace(host, "**REDACTED**")
+    variants = {host}
+    try:
+        normalized = normalize_host(host)
+    except EyedroInvalidHostError:
+        normalized = None
+    if normalized:
+        variants.add(normalized)
+        variants.add(format_host_for_url(normalized))
+        variants.add(normalized.upper())
+    for variant in sorted(variants, key=len, reverse=True):
+        text = text.replace(variant, "**REDACTED**")
+    return text
 
 
 class EyedroError(Exception):
@@ -121,12 +228,26 @@ def aggregate_readings(readings: list[ChannelReading]) -> AggregateReading | Non
     )
 
 
-def _is_number(value: Any) -> bool:
-    return (
-        isinstance(value, (int, float))
-        and not isinstance(value, bool)
-        and math.isfinite(value)
-    )
+def _is_integer(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def ensure_channel_count(
+    readings: list[ChannelReading], expected_channel_count: int | None
+) -> int:
+    """Return the row count, rejecting a change from the configured count.
+
+    A transient short/long response must not silently shrink or grow totals
+    and energy. A legitimate hardware/channel change is handled by
+    Reconfigure, which validates and stores the new count.
+    """
+    actual = len(readings)
+    if expected_channel_count is not None and actual != expected_channel_count:
+        raise EyedroInvalidResponseError(
+            f"channel count changed: expected {expected_channel_count}, "
+            f"device reported {actual}; use Reconfigure if the hardware changed"
+        )
+    return actual
 
 
 def parse_getdata(payload: Any) -> list[ChannelReading]:
@@ -157,8 +278,35 @@ def parse_getdata(payload: Any) -> list[ChannelReading]:
             raise EyedroInvalidResponseError(f"malformed data row: {row!r}")
         # A 5th field on legacy devices is reserved and ignored.
         pf_milli, voltage_cv, current_ma, watts = row[:4]
-        if not all(_is_number(v) for v in (pf_milli, voltage_cv, current_ma, watts)):
-            raise EyedroInvalidResponseError(f"non-numeric data row: {row!r}")
+        if not all(
+            _is_integer(v) for v in (pf_milli, voltage_cv, current_ma, watts)
+        ):
+            raise EyedroInvalidResponseError(
+                f"data row fields must be scaled integers: {row!r}"
+            )
+        if not -_MAX_POWER_FACTOR_MILLI <= pf_milli <= _MAX_POWER_FACTOR_MILLI:
+            raise EyedroInvalidResponseError(
+                f"implausible power factor in data row: {row!r}"
+            )
+        if not 0 <= voltage_cv <= _MAX_VOLTAGE_CENTIVOLTS:
+            raise EyedroInvalidResponseError(
+                f"implausible voltage in data row: {row!r}"
+            )
+        if not 0 <= current_ma <= _MAX_CURRENT_MILLIAMPS:
+            raise EyedroInvalidResponseError(
+                f"implausible current in data row: {row!r}"
+            )
+        if not -_MAX_POWER_WATTS <= watts <= _MAX_POWER_WATTS:
+            raise EyedroInvalidResponseError(
+                f"implausible power in data row: {row!r}"
+            )
+        apparent_power_w = (voltage_cv / 100.0) * (current_ma / 1000.0)
+        if abs(watts) > (
+            apparent_power_w * _POWER_TOLERANCE_RATIO + _POWER_TOLERANCE_WATTS
+        ):
+            raise EyedroInvalidResponseError(
+                f"power exceeds voltage/current in data row: {row!r}"
+            )
         readings.append(
             ChannelReading(
                 power_factor=pf_milli / 1000.0,
@@ -178,30 +326,43 @@ class EyedroClient:
     """
 
     def __init__(self, session: Any, host: str, port: int, timeout: float = 5) -> None:
+        if not _is_integer(port) or not 1 <= port <= 65535:
+            raise ValueError("port must be an integer from 1 to 65535")
         self._session = session
-        self.host = host
+        self.host = normalize_host(host)
         self.port = port
         self._timeout = timeout
 
     @property
     def url(self) -> str:
-        return f"http://{self.host}:{self.port}/getdata"
+        return f"http://{format_host_for_url(self.host)}:{self.port}/getdata"
 
     async def async_fetch(self) -> list[ChannelReading]:
         """Fetch and parse one /getdata response."""
         # Host at debug only: the user enabled it on purpose, and in a
         # multi-unit home it is how units are told apart in the log.
-        _LOGGER.debug("GET http://%s:%s/getdata", self.host, self.port)
+        _LOGGER.debug("GET %s", self.url)
         try:
             async with asyncio.timeout(self._timeout):
-                async with self._session.get(self.url) as response:
+                # Never follow a redirect to a different host/path: that
+                # would bypass duplicate checks and per-host locking.
+                async with self._session.get(
+                    self.url, allow_redirects=False
+                ) as response:
                     if response.status != 200:
-                        raise EyedroConnectionError(
+                        raise EyedroInvalidResponseError(
                             f"device answered HTTP {response.status}"
                         )
+                    body = bytearray()
+                    async for chunk in response.content.iter_chunked(8192):
+                        body.extend(chunk)
+                        if len(body) > MAX_RESPONSE_BYTES:
+                            raise EyedroInvalidResponseError(
+                                "device response is too large"
+                            )
                     try:
-                        payload = await response.json(content_type=None)
-                    except ValueError as err:
+                        payload = json.loads(body.decode("utf-8"))
+                    except (UnicodeDecodeError, ValueError) as err:
                         raise EyedroInvalidResponseError(
                             "device did not return JSON"
                         ) from err

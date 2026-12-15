@@ -149,8 +149,16 @@ class TestDiagnosticsPayload(unittest.TestCase):
         self.assertEqual(api.scrub_host("unchanged", ""), "unchanged")
 
 
+class _FakeContent:
+    async def iter_chunked(self, size):
+        yield json.dumps(
+            {"data": [[988, 11665, 11800, 1360], [989, 11665, 4854, 560]]}
+        ).encode()
+
+
 class _FakeResponse:
     status = 200
+    content = _FakeContent()
 
     async def __aenter__(self):
         return self
@@ -158,12 +166,9 @@ class _FakeResponse:
     async def __aexit__(self, *exc):
         return False
 
-    async def json(self, content_type=None):
-        return {"data": [[988, 11665, 11800, 1360], [989, 11665, 4854, 560]]}
-
 
 class _FakeSession:
-    def get(self, url):
+    def get(self, url, **kwargs):
         return _FakeResponse()
 
 
