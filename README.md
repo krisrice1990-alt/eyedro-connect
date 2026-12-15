@@ -55,8 +55,17 @@ integration will try 80, then 8080, and remember which one worked.
 
 ### Manual
 
-Copy `custom_components/eyedro/` into your Home Assistant
-`config/custom_components/` folder and restart Home Assistant.
+1. Open your Home Assistant config folder.
+2. If there is no folder called `custom_components` in it, create one.
+   That is normal — it only exists once you install a custom
+   integration.
+3. Put the `eyedro` folder inside it, so you end up with
+   `config/custom_components/eyedro/` and the files like
+   `manifest.json` are inside the `eyedro` folder, not loose in
+   `custom_components`.
+4. Restart Home Assistant.
+
+Marketplace above is easier and does all of this for you.
 
 ## Setup
 
