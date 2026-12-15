@@ -8,7 +8,7 @@ A Home Assistant custom integration for Eyedro electricity monitors, using
 Eyedro's documented **local** API. No cloud account is used by this
 integration, and nothing leaves your network.
 
-> **Beta.** Confirmed working on a real Eyedro. Other models are untested — reports welcome.
+> **Beta.** Confirmed working on Eyedro EMW.EYEFI.2 (firmware 3.16.6). Other models are untested — reports welcome.
 
 ## Supported models
 
@@ -17,7 +17,7 @@ Built for the Wi-Fi/Ethernet electricity monitors that expose the local
 
 | Model | Status |
 |---|---|
-| EYEFI-1 / EYEFI-2 / EYEFI-3 / EYEFI-4 | Expected to work |
+| EYEFI-1 / EYEFI-2 / EYEFI-3 / EYEFI-4 | Confirmed working (EMW.EYEFI.2, firmware 3.16.6) |
 | EYEDRO-HOME (EMx.ENWI.2E) | Expected to work |
 | Business models EB-EW-E2 / EB-EW-E3 | Should work |
 
