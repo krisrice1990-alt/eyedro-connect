@@ -335,3 +335,5 @@ button above is the way — it needs no restart and turns itself off.
   <https://eyedro.com/eyedro-getdata-api-command-sample-code/>
 - Community request this answers:
   <https://community.home-assistant.io/t/integration-request-eyedro-solar-ready-home-wifi-energy-monitor-eyefi-2/246656>
+
+[Support via PayPal](https://paypal.me/ricearoni420)
