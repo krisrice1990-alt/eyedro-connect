@@ -2,3 +2,7 @@
 # beats no report because a form got in the way. The bug template
 # above is the easy path and asks for the log + diagnostics files.
 blank_issues_enabled: true
+contact_links:
+  - name: Questions & help (Discussions)
+    url: https://github.com/krisrice1990-alt/eyedro-connect/discussions
+    about: Ask questions and get help here — please use Issues only for bugs.
