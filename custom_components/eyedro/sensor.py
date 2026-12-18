@@ -28,9 +28,10 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .api import AggregateReading, ChannelReading, format_host_for_url
-from .const import DEFAULT_NAME, DOMAIN
+from .const import DEFAULT_NAME, DOMAIN, OPT_CHANNEL_NAME
 from .coordinator import EyedroCoordinator
 from .identity import stable_device_id
 
@@ -174,6 +175,21 @@ async def async_setup_entry(
             EyedroEnergySensor(coordinator, entry, kind="exported"),
             EyedroEnergySensor(coordinator, entry, kind="total"),
             EyedroLastUpdateSensor(coordinator, entry),
+            # Cost sensors exist only when the user set a price in
+            # options — no dead entities for everyone else. Setting
+            # a price reloads the entry and creates them.
+            *(
+                [
+                    EyedroCostSensor(coordinator, entry, kind="per_hour"),
+                    EyedroCostSensor(coordinator, entry, kind="today"),
+                    EyedroCostSensor(coordinator, entry, kind="month"),
+                    EyedroCostSensor(
+                        coordinator, entry, kind="current_rate"
+                    ),
+                ]
+                if coordinator.cost.enabled
+                else []
+            ),
         ]
     )
     entry.async_on_unload(coordinator.async_add_listener(_add_new_channels))
@@ -221,7 +237,17 @@ class EyedroChannelSensor(EyedroBaseSensor):
         self._attr_unique_id = (
             f"{self._device_id}_channel_{channel_index + 1}_{description.key}"
         )
-        self._attr_name = f"Channel {channel_index + 1} {description.name}"
+        # Optional user channel name (options), the local equivalent
+        # of MyEyedro cloud alias naming. Only the display name
+        # changes: unique IDs never move, and the entity registry
+        # keeps existing entity IDs, so history/automations survive
+        # a rename. New installs get entity IDs from the custom name.
+        custom = (
+            entry.options.get(OPT_CHANNEL_NAME.format(channel_index + 1))
+            or ""
+        ).strip()
+        label = custom or f"Channel {channel_index + 1}"
+        self._attr_name = f"{label} {description.name}"
 
     @property
     def available(self) -> bool:
@@ -369,3 +395,150 @@ class EyedroLastUpdateSensor(EyedroBaseSensor):
     @property
     def native_value(self):
         return self.coordinator.last_success_time
+
+
+class EyedroCostSensor(EyedroBaseSensor, RestoreSensor):
+    """Local cost from the user's price per kWh (options).
+
+    The local equivalent of the MyEyedro cloud bill view. Kinds:
+    ``per_hour`` (current rate from total power), ``today`` and
+    ``month`` (accumulated, resetting at local midnight / billing
+    cycle start, restored across restarts — see cost.py), and
+    ``current_rate`` (price per kWh in effect now under the plan,
+    including tax/fees percent, for cards/automations and as an
+    Energy-dashboard price entity). Currency is
+    Home Assistant's configured currency; the integration itself is
+    currency-agnostic, it only multiplies kWh by the user's price.
+    """
+
+    _attr_suggested_display_precision = 2
+
+    def __init__(
+        self,
+        coordinator: EyedroCoordinator,
+        entry: ConfigEntry,
+        *,
+        kind: str,
+    ) -> None:
+        super().__init__(coordinator, entry)
+        if kind not in ("per_hour", "today", "month", "current_rate"):
+            raise ValueError(f"unknown cost kind: {kind}")
+        self._kind = kind
+        currency = getattr(
+            getattr(coordinator.hass, "config", None), "currency", None
+        )
+        if kind == "current_rate":
+            self._attr_name = "Current rate"
+            self._attr_unique_id = f"{self._device_id}_current_rate"
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+            self._attr_native_unit_of_measurement = (
+                f"{currency}/kWh" if currency else "currency/kWh"
+            )
+            self._attr_suggested_display_precision = 4
+        elif kind == "per_hour":
+            self._attr_name = "Cost per hour"
+            self._attr_unique_id = f"{self._device_id}_cost_per_hour"
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+            self._attr_native_unit_of_measurement = (
+                f"{currency}/h" if currency else "currency/h"
+            )
+        else:
+            self._attr_name = (
+                "Cost today" if kind == "today" else "Cost this month"
+            )
+            self._attr_unique_id = f"{self._device_id}_cost_{kind}"
+            self._attr_device_class = SensorDeviceClass.MONETARY
+            self._attr_state_class = SensorStateClass.TOTAL
+            self._attr_native_unit_of_measurement = currency
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if self._kind in ("per_hour", "current_rate"):
+            return
+        last_state = await self.async_get_last_state()
+        if last_state is None:
+            return
+        try:
+            value = float(last_state.state)
+        except (TypeError, ValueError):
+            return
+        attrs = last_state.attributes or {}
+        period = attrs.get("period")
+        now = dt_util.now()
+        if self._kind == "today":
+            self.coordinator.cost.restore(
+                cost_today=value,
+                day_key=period,
+                daily_charge_applied=bool(
+                    attrs.get("daily_charge_applied")
+                ),
+                now=now,
+            )
+        else:
+            try:
+                tier_used = float(attrs.get("tier_kwh_used"))
+            except (TypeError, ValueError):
+                tier_used = None
+            self.coordinator.cost.restore(
+                cost_month=value,
+                month_key=period,
+                tier_kwh_used=tier_used,
+                now=now,
+            )
+
+    @property
+    def available(self) -> bool:
+        return self.coordinator.last_update_success
+
+    @property
+    def native_value(self) -> float | None:
+        cost = self.coordinator.cost
+        if self._kind == "current_rate":
+            return cost.current_rate(dt_util.now())
+        if self._kind == "per_hour":
+            total_power = self.coordinator.total_power_w
+            if total_power is None:
+                return None
+            return cost.cost_per_hour(total_power, dt_util.now())
+        return cost.cost_today if self._kind == "today" else cost.cost_month
+
+    @property
+    def extra_state_attributes(self) -> dict[str, object]:
+        cost = self.coordinator.cost
+        attributes: dict[str, object] = {
+            "import_price_per_kwh": cost.import_price,
+            "export_price_per_kwh": cost.export_price,
+            "rate_plan_type": cost.plan_type,
+            "current_price_per_kwh": cost.current_import_price(
+                dt_util.now()
+            ),
+            "daily_charge": cost.daily_charge,
+            "billing_cycle_start_day": cost.billing_day,
+            "tax_percent": cost.tax_percent,
+            "season": cost.season(dt_util.now()),
+        }
+        if self._kind == "current_rate":
+            next_change = cost.next_rate_change(dt_util.now())
+            attributes["next_change"] = (
+                next_change.isoformat() if next_change else None
+            )
+        if self._kind == "today":
+            attributes["period"] = cost.day_key
+            attributes["daily_charge_applied"] = (
+                cost.daily_charge_applied
+            )
+        elif self._kind == "month":
+            attributes["period"] = cost.month_key
+            attributes["tier_kwh_used"] = cost.tier_kwh_used
+            attributes["tier_threshold_kwh"] = cost.tier_threshold_kwh
+        return attributes
+
+    @property
+    def last_reset(self):
+        """Period start, so HA statistics treat resets correctly."""
+        if self._kind in ("per_hour", "current_rate"):
+            return None
+        now = dt_util.now()
+        if self._kind == "today":
+            return now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return self.coordinator.cost.billing_period_start(now)

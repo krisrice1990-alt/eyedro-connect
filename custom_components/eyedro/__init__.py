@@ -15,14 +15,42 @@ from homeassistant.exceptions import ConfigEntryError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import EyedroClient, EyedroInvalidHostError
-from .const import CONF_CHANNEL_COUNT, DEFAULT_SCAN_INTERVAL, DOMAIN, REQUEST_TIMEOUT
+from .const import (
+    CONF_CHANNEL_COUNT,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    OPT_BILLING_DAY,
+    OPT_DAILY_CHARGE,
+    OPT_EXPORT_PRICE,
+    OPT_HIGH_POWER_THRESHOLD,
+    OPT_IMPORT_PRICE,
+    OPT_OFFPEAK_PRICE,
+    OPT_PEAK_END_HOUR,
+    OPT_PEAK_PRICE,
+    OPT_PEAK_START_HOUR,
+    OPT_PLAN_TYPE,
+    OPT_SCAN_INTERVAL,
+    OPT_TIER2_PRICE,
+    OPT_SUMMER_IMPORT_PRICE,
+    OPT_SUMMER_OFFPEAK_PRICE,
+    OPT_SUMMER_PEAK_PRICE,
+    OPT_SUMMER_START_MONTH,
+    OPT_TAX_PERCENT,
+    OPT_TIER_THRESHOLD,
+    OPT_WEEKEND_OFFPEAK,
+    OPT_WINTER_IMPORT_PRICE,
+    OPT_WINTER_OFFPEAK_PRICE,
+    OPT_WINTER_PEAK_PRICE,
+    OPT_WINTER_START_MONTH,
+    REQUEST_TIMEOUT,
+)
 from .coordinator import EyedroCoordinator
 from .frontend import async_register_card
 from .identity import async_resolve_host, migrated_entry_data
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -62,7 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         raise ConfigEntryError(
             "Stored Eyedro host/port is invalid; use Reconfigure to fix it"
         ) from err
-    scan_interval = entry.options.get("scan_interval", DEFAULT_SCAN_INTERVAL)
+    scan_interval = entry.options.get(OPT_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     # Port and interval, no host: this line is debug, but it is also
     # the one users paste first, so keep it shareable as-is.
     _LOGGER.debug(
@@ -79,6 +107,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     ):
         channel_count = None
     resolved_addresses = await async_resolve_host(client.host)
+    def _option_float(key: str) -> float | None:
+        try:
+            value = entry.options.get(key)
+            return None if value is None else float(value)
+        except (TypeError, ValueError):
+            return None
+
     coordinator = EyedroCoordinator(
         hass,
         entry,
@@ -86,6 +121,32 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         scan_interval,
         expected_channel_count=channel_count,
         lock_hosts=(client.host, *sorted(resolved_addresses)),
+        import_price=_option_float(OPT_IMPORT_PRICE) or 0.0,
+        export_price=_option_float(OPT_EXPORT_PRICE),
+        plan_type=str(entry.options.get(OPT_PLAN_TYPE) or "flat"),
+        peak_price=_option_float(OPT_PEAK_PRICE) or 0.0,
+        offpeak_price=_option_float(OPT_OFFPEAK_PRICE) or 0.0,
+        peak_start_hour=int(_option_float(OPT_PEAK_START_HOUR) or 17),
+        peak_end_hour=int(_option_float(OPT_PEAK_END_HOUR) or 21),
+        weekend_offpeak=bool(entry.options.get(OPT_WEEKEND_OFFPEAK)),
+        tier_threshold_kwh=_option_float(OPT_TIER_THRESHOLD) or 0.0,
+        tier2_price=_option_float(OPT_TIER2_PRICE) or 0.0,
+        daily_charge=_option_float(OPT_DAILY_CHARGE) or 0.0,
+        billing_day=int(_option_float(OPT_BILLING_DAY) or 1),
+        tax_percent=_option_float(OPT_TAX_PERCENT) or 0.0,
+        summer_start_month=int(
+            _option_float(OPT_SUMMER_START_MONTH) or 6
+        ),
+        winter_start_month=int(
+            _option_float(OPT_WINTER_START_MONTH) or 11
+        ),
+        summer_import_price=_option_float(OPT_SUMMER_IMPORT_PRICE) or 0.0,
+        winter_import_price=_option_float(OPT_WINTER_IMPORT_PRICE) or 0.0,
+        summer_peak_price=_option_float(OPT_SUMMER_PEAK_PRICE) or 0.0,
+        summer_offpeak_price=_option_float(OPT_SUMMER_OFFPEAK_PRICE) or 0.0,
+        winter_peak_price=_option_float(OPT_WINTER_PEAK_PRICE) or 0.0,
+        winter_offpeak_price=_option_float(OPT_WINTER_OFFPEAK_PRICE) or 0.0,
+        high_power_threshold_w=_option_float(OPT_HIGH_POWER_THRESHOLD) or 0.0,
     )
 
     # Raises ConfigEntryNotReady if the device is unreachable at startup,
@@ -111,7 +172,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def _async_update_listener(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload the entry when options (poll interval) change."""
+    """Reload the entry when options change."""
     await hass.config_entries.async_reload(entry.entry_id)
 
 

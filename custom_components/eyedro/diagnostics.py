@@ -95,6 +95,8 @@ def build_diagnostics_payload(
         "latest_readings": snapshot.get("latest_readings"),
         "aggregates": snapshot.get("aggregates"),
         "energy_totals_kwh": snapshot.get("energy_totals_kwh"),
+        "cost": snapshot.get("cost"),
+        "high_power_alert": snapshot.get("high_power_alert"),
     }
 
 

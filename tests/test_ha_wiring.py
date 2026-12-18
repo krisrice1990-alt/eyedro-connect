@@ -133,6 +133,9 @@ class _RestoreSensor:
     async def async_get_last_sensor_data(self):
         return None
 
+    async def async_get_last_state(self):
+        return None
+
 
 def _install_stubs():
     vol = _module("voluptuous")
@@ -157,7 +160,7 @@ def _install_stubs():
         CONF_NAME="name",
         CONF_PORT="port",
         PERCENTAGE="%",
-        Platform=types.SimpleNamespace(SENSOR="sensor"),
+        Platform=types.SimpleNamespace(SENSOR="sensor", BINARY_SENSOR="binary_sensor"),
         UnitOfElectricCurrent=types.SimpleNamespace(AMPERE="A"),
         UnitOfElectricPotential=types.SimpleNamespace(VOLT="V"),
         UnitOfEnergy=types.SimpleNamespace(KILO_WATT_HOUR="kWh"),
@@ -179,6 +182,7 @@ def _install_stubs():
             POWER_FACTOR="power_factor",
             ENERGY="energy",
             TIMESTAMP="timestamp",
+            MONETARY="monetary",
         ),
         SensorEntity=object,
         SensorEntityDescription=_SensorEntityDescription,
@@ -202,6 +206,22 @@ def _install_stubs():
         NumberSelector=lambda config: config,
         NumberSelectorConfig=lambda **kwargs: kwargs,
         NumberSelectorMode=types.SimpleNamespace(BOX="box"),
+        TextSelector=lambda *a, **k: "text",
+        BooleanSelector=lambda *a, **k: "boolean",
+        SelectSelector=lambda config: config,
+        SelectSelectorConfig=lambda **kwargs: kwargs,
+        SelectSelectorMode=types.SimpleNamespace(DROPDOWN="dropdown"),
+    )
+    _module("homeassistant.util")
+    import datetime as _dt
+
+    _module(
+        "homeassistant.util.dt",
+        now=lambda: _dt.datetime.now(_dt.timezone.utc),
+    )
+    _module("homeassistant.components.binary_sensor",
+        BinarySensorDeviceClass=types.SimpleNamespace(POWER="power"),
+        BinarySensorEntity=object,
     )
     _module(
         "homeassistant.helpers.update_coordinator",
@@ -239,7 +259,10 @@ def _load_package():
         "identity",
         "device_lock",
         "energy",
+        "cost",
+        "alerts",
         "coordinator",
+        "binary_sensor",
         "config_flow",
         "sensor",
     ):
@@ -267,6 +290,7 @@ config_flow = MODULES["config_flow"]
 coordinator_module = MODULES["coordinator"]
 integration = MODULES["integration"]
 sensor = MODULES["sensor"]
+binary_sensor = MODULES["binary_sensor"]
 
 
 @dataclasses.dataclass
@@ -561,6 +585,107 @@ class TestHaWiring(unittest.TestCase):
         self.assertEqual(
             aggregate._attr_device_info["identifiers"], {("eyedro", "stable-id")}
         )
+
+
+    def _coordinator(self, entry, **kwargs):
+        hass = FakeHass([entry])
+        hass.config = types.SimpleNamespace(currency="CAD")
+        hass.bus = types.SimpleNamespace(
+            fired=[], async_fire=lambda et, data: hass.bus.fired.append((et, data))
+        )
+        client = api.EyedroClient(hass.session, entry.data["host"], 80)
+        coordinator = coordinator_module.EyedroCoordinator(
+            hass, entry, client, 10, expected_channel_count=1, **kwargs
+        )
+        return hass, coordinator
+
+    def test_channel_name_renames_display_not_unique_id(self):
+        entry = FakeEntry(
+            data={"host": "192.0.2.10", "port": 80, "name": "Grid",
+                  "device_id": "stable-id", "channel_count": 1},
+            options={"channel_1_name": "Kitchen"},
+            unique_id="stable-id", version=2,
+        )
+        _hass, coordinator = self._coordinator(entry)
+        named = sensor.EyedroChannelSensor(
+            coordinator, entry, 0, sensor.CHANNEL_DESCRIPTIONS[0]
+        )
+        self.assertEqual(named._attr_name, "Kitchen Power")
+        self.assertEqual(named._attr_unique_id, "stable-id_channel_1_power")
+        entry.options = {}
+        plain = sensor.EyedroChannelSensor(
+            coordinator, entry, 0, sensor.CHANNEL_DESCRIPTIONS[0]
+        )
+        self.assertEqual(plain._attr_name, "Channel 1 Power")
+        self.assertEqual(plain._attr_unique_id, named._attr_unique_id)
+
+    def test_cost_sensors_values_and_currency(self):
+        entry = FakeEntry(
+            data={"host": "192.0.2.10", "port": 80, "name": "Grid",
+                  "device_id": "stable-id", "channel_count": 1},
+            unique_id="stable-id", version=2,
+        )
+        _hass, coordinator = self._coordinator(entry, import_price=0.20)
+        coordinator.data = [api.ChannelReading(0.99, 120.0, 16.7, 2000.0)]
+        coordinator.last_update_success = True
+        per_hour = sensor.EyedroCostSensor(coordinator, entry, kind="per_hour")
+        self.assertAlmostEqual(per_hour.native_value, 0.40)
+        self.assertEqual(per_hour._attr_native_unit_of_measurement, "CAD/h")
+        today = sensor.EyedroCostSensor(coordinator, entry, kind="today")
+        self.assertEqual(today._attr_native_unit_of_measurement, "CAD")
+        self.assertEqual(today._attr_unique_id, "stable-id_cost_today")
+        rate = sensor.EyedroCostSensor(
+            coordinator, entry, kind="current_rate"
+        )
+        self.assertAlmostEqual(rate.native_value, 0.20)
+        self.assertEqual(rate._attr_native_unit_of_measurement, "CAD/kWh")
+        self.assertEqual(rate._attr_unique_id, "stable-id_current_rate")
+        attrs = rate.extra_state_attributes
+        self.assertEqual(attrs["rate_plan_type"], "flat")
+        self.assertIsNone(attrs["next_change"])
+
+    def test_high_power_binary_sensor_and_event(self):
+        entry = FakeEntry(
+            data={"host": "192.0.2.10", "port": 80, "name": "Grid",
+                  "device_id": "stable-id", "channel_count": 1},
+            unique_id="stable-id", version=2,
+        )
+        hass, coordinator = self._coordinator(
+            entry, high_power_threshold_w=1000
+        )
+        entity = binary_sensor.EyedroHighPowerSensor(coordinator, entry)
+        self.assertFalse(entity.is_on)
+        coordinator._update_threshold(1500)
+        self.assertTrue(entity.is_on)
+        self.assertEqual(hass.bus.fired[0][0], "eyedro_high_power")
+        coordinator._update_threshold(0)
+        self.assertFalse(entity.is_on)
+        self.assertEqual(hass.bus.fired[1][0], "eyedro_high_power_cleared")
+
+    def test_options_flow_saves_prices_threshold_names(self):
+        entry = FakeEntry(
+            data={"host": "192.0.2.10", "port": 80, "channel_count": 2},
+            options={}, unique_id="stable-id", version=2,
+        )
+        flow = config_flow.EyedroOptionsFlow()
+        flow.config_entry = entry
+        result = asyncio.run(flow.async_step_init({
+            "scan_interval": 10,
+            "import_price_per_kwh": 0.145,
+            "high_power_threshold_w": 5000,
+            "channel_1_name": " Kitchen ",
+            "channel_2_name": "",
+        }))
+        self.assertEqual(result["data"]["import_price_per_kwh"], 0.145)
+        self.assertEqual(result["data"]["high_power_threshold_w"], 5000.0)
+        self.assertEqual(result["data"]["channel_1_name"], "Kitchen")
+        self.assertNotIn("channel_2_name", result["data"])
+        self.assertNotIn("export_price_per_kwh", result["data"])
+        # New cost options default cleanly when not submitted.
+        self.assertEqual(result["data"]["billing_cycle_start_day"], 1)
+        self.assertEqual(result["data"]["tax_percent"], 0.0)
+        self.assertEqual(result["data"]["summer_start_month"], 6)
+        self.assertEqual(result["data"]["winter_start_month"], 11)
 
 
 if __name__ == "__main__":

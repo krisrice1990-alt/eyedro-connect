@@ -26,9 +26,14 @@ from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
 )
 
 from .api import (
@@ -47,6 +52,33 @@ from .const import (
     DOMAIN,
     MAX_SCAN_INTERVAL,
     MIN_SCAN_INTERVAL,
+    OPT_BILLING_DAY,
+    OPT_CHANNEL_NAME,
+    OPT_DAILY_CHARGE,
+    OPT_EXPORT_PRICE,
+    OPT_HIGH_POWER_THRESHOLD,
+    OPT_IMPORT_PRICE,
+    OPT_OFFPEAK_PRICE,
+    OPT_PEAK_END_HOUR,
+    OPT_PEAK_PRICE,
+    OPT_PEAK_START_HOUR,
+    OPT_PLAN_TYPE,
+    OPT_SCAN_INTERVAL,
+    OPT_SUMMER_IMPORT_PRICE,
+    OPT_SUMMER_OFFPEAK_PRICE,
+    OPT_SUMMER_PEAK_PRICE,
+    OPT_SUMMER_START_MONTH,
+    OPT_TAX_PERCENT,
+    OPT_TIER2_PRICE,
+    OPT_TIER_THRESHOLD,
+    OPT_WEEKEND_OFFPEAK,
+    OPT_WINTER_IMPORT_PRICE,
+    OPT_WINTER_OFFPEAK_PRICE,
+    OPT_WINTER_PEAK_PRICE,
+    OPT_WINTER_START_MONTH,
+    PLAN_FLAT,
+    PLAN_TIERED,
+    PLAN_TIME_OF_USE,
     REQUEST_TIMEOUT,
 )
 from .device_lock import async_config_entry_lock, async_device_lock
@@ -365,31 +397,281 @@ class EyedroConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class EyedroOptionsFlow(OptionsFlow):
-    """Poll interval option."""
+    """Poll interval, cost prices, alert threshold, channel names.
+
+    Prices/threshold/names are the local equivalents of the MyEyedro
+    cloud bill, alert-profile, and alias settings. Everything is
+    optional: no price means no cost sensors, no threshold means no
+    alert binary sensor, blank channel names keep "Channel N".
+    """
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        entry = self.config_entry
+        channel_count = entry.data.get(CONF_CHANNEL_COUNT)
+        if (
+            not isinstance(channel_count, int)
+            or isinstance(channel_count, bool)
+            or not 1 <= channel_count <= 4
+        ):
+            channel_count = 4
         if user_input is not None:
-            return self.async_create_entry(
-                data={"scan_interval": int(user_input["scan_interval"])}
+            data: dict[str, Any] = {
+                OPT_SCAN_INTERVAL: int(user_input[OPT_SCAN_INTERVAL]),
+                OPT_IMPORT_PRICE: float(
+                    user_input.get(OPT_IMPORT_PRICE) or 0
+                ),
+                OPT_HIGH_POWER_THRESHOLD: float(
+                    user_input.get(OPT_HIGH_POWER_THRESHOLD) or 0
+                ),
+            }
+            data[OPT_PLAN_TYPE] = str(
+                user_input.get(OPT_PLAN_TYPE) or PLAN_FLAT
             )
-        current = self.config_entry.options.get(
-            "scan_interval", DEFAULT_SCAN_INTERVAL
-        )
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("scan_interval", default=current): NumberSelector(
-                        NumberSelectorConfig(
-                            min=MIN_SCAN_INTERVAL,
-                            max=MAX_SCAN_INTERVAL,
-                            step=5,
-                            unit_of_measurement="s",
-                            mode=NumberSelectorMode.BOX,
-                        )
-                    )
-                }
+            for key in (
+                OPT_PEAK_PRICE,
+                OPT_OFFPEAK_PRICE,
+                OPT_TIER_THRESHOLD,
+                OPT_TIER2_PRICE,
+                OPT_DAILY_CHARGE,
+                OPT_TAX_PERCENT,
+                OPT_SUMMER_IMPORT_PRICE,
+                OPT_WINTER_IMPORT_PRICE,
+                OPT_SUMMER_PEAK_PRICE,
+                OPT_SUMMER_OFFPEAK_PRICE,
+                OPT_WINTER_PEAK_PRICE,
+                OPT_WINTER_OFFPEAK_PRICE,
+            ):
+                data[key] = float(user_input.get(key) or 0)
+            for key, default in (
+                (OPT_PEAK_START_HOUR, 17),
+                (OPT_PEAK_END_HOUR, 21),
+                (OPT_BILLING_DAY, 1),
+                (OPT_SUMMER_START_MONTH, 6),
+                (OPT_WINTER_START_MONTH, 11),
+            ):
+                value = user_input.get(key)
+                data[key] = int(value) if value is not None else default
+            data[OPT_WEEKEND_OFFPEAK] = bool(
+                user_input.get(OPT_WEEKEND_OFFPEAK)
+            )
+            export_price = user_input.get(OPT_EXPORT_PRICE)
+            if export_price is not None:
+                data[OPT_EXPORT_PRICE] = float(export_price)
+            for index in range(1, channel_count + 1):
+                key = OPT_CHANNEL_NAME.format(index)
+                name = (user_input.get(key) or "").strip()
+                if name:
+                    data[key] = name
+            return self.async_create_entry(data=data)
+
+        options = entry.options
+        schema: dict[Any, Any] = {
+            vol.Required(
+                OPT_SCAN_INTERVAL,
+                default=options.get(OPT_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=MIN_SCAN_INTERVAL,
+                    max=MAX_SCAN_INTERVAL,
+                    step=5,
+                    unit_of_measurement="s",
+                    mode=NumberSelectorMode.BOX,
+                )
             ),
+            vol.Optional(
+                OPT_IMPORT_PRICE,
+                default=options.get(OPT_IMPORT_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_EXPORT_PRICE,
+                default=options.get(OPT_EXPORT_PRICE),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_PLAN_TYPE,
+                default=options.get(OPT_PLAN_TYPE, PLAN_FLAT),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=[PLAN_FLAT, PLAN_TIME_OF_USE, PLAN_TIERED],
+                    mode=SelectSelectorMode.DROPDOWN,
+                    translation_key="rate_plan_type",
+                )
+            ),
+            vol.Optional(
+                OPT_PEAK_PRICE,
+                default=options.get(OPT_PEAK_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_OFFPEAK_PRICE,
+                default=options.get(OPT_OFFPEAK_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_PEAK_START_HOUR,
+                default=options.get(OPT_PEAK_START_HOUR, 17),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=23, step=1, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_PEAK_END_HOUR,
+                default=options.get(OPT_PEAK_END_HOUR, 21),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=23, step=1, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_WEEKEND_OFFPEAK,
+                default=bool(options.get(OPT_WEEKEND_OFFPEAK)),
+            ): BooleanSelector(),
+            vol.Optional(
+                OPT_TIER_THRESHOLD,
+                default=options.get(OPT_TIER_THRESHOLD, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=1000000,
+                    step=1,
+                    unit_of_measurement="kWh",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional(
+                OPT_TIER2_PRICE,
+                default=options.get(OPT_TIER2_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_DAILY_CHARGE,
+                default=options.get(OPT_DAILY_CHARGE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=1000, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_BILLING_DAY,
+                default=options.get(OPT_BILLING_DAY, 1),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=1, max=28, step=1, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_TAX_PERCENT,
+                default=options.get(OPT_TAX_PERCENT, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=100,
+                    step=0.01,
+                    unit_of_measurement="%",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+            vol.Optional(
+                OPT_SUMMER_START_MONTH,
+                default=options.get(OPT_SUMMER_START_MONTH, 6),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=1, max=12, step=1, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_WINTER_START_MONTH,
+                default=options.get(OPT_WINTER_START_MONTH, 11),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=1, max=12, step=1, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_SUMMER_IMPORT_PRICE,
+                default=options.get(OPT_SUMMER_IMPORT_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_WINTER_IMPORT_PRICE,
+                default=options.get(OPT_WINTER_IMPORT_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_SUMMER_PEAK_PRICE,
+                default=options.get(OPT_SUMMER_PEAK_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_SUMMER_OFFPEAK_PRICE,
+                default=options.get(OPT_SUMMER_OFFPEAK_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_WINTER_PEAK_PRICE,
+                default=options.get(OPT_WINTER_PEAK_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_WINTER_OFFPEAK_PRICE,
+                default=options.get(OPT_WINTER_OFFPEAK_PRICE, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=100, step=0.0001, mode=NumberSelectorMode.BOX
+                )
+            ),
+            vol.Optional(
+                OPT_HIGH_POWER_THRESHOLD,
+                default=options.get(OPT_HIGH_POWER_THRESHOLD, 0),
+            ): NumberSelector(
+                NumberSelectorConfig(
+                    min=0,
+                    max=100000,
+                    step=10,
+                    unit_of_measurement="W",
+                    mode=NumberSelectorMode.BOX,
+                )
+            ),
+        }
+        for index in range(1, channel_count + 1):
+            key = OPT_CHANNEL_NAME.format(index)
+            schema[
+                vol.Optional(key, default=options.get(key, ""))
+            ] = TextSelector()
+        return self.async_show_form(
+            step_id="init", data_schema=vol.Schema(schema)
         )

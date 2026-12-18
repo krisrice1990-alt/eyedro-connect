@@ -33,10 +33,45 @@
     "step": {
       "init": {
         "data": {
-          "scan_interval": "Poll interval"
+          "scan_interval": "Poll interval",
+          "import_price_per_kwh": "Electricity price per kWh (0 = no cost sensors)",
+          "export_price_per_kwh": "Export price per kWh (blank = same as import, 0 = no credit)",
+          "rate_plan_type": "Rate plan (cloud bill style, calculated locally)",
+          "peak_price_per_kwh": "Time-of-use: peak price per kWh",
+          "offpeak_price_per_kwh": "Time-of-use: off-peak price per kWh",
+          "peak_start_hour": "Time-of-use: peak starts at hour (0-23, local)",
+          "peak_end_hour": "Time-of-use: peak ends at hour (0-23, local)",
+          "weekend_all_offpeak": "Time-of-use: weekends all off-peak",
+          "tier_threshold_kwh": "Tiered: first kWh per month at the price above",
+          "tier2_price_per_kwh": "Tiered: price per kWh above that",
+          "daily_charge": "Fixed daily charge (basic/service charge, 0 = none)",
+          "billing_cycle_start_day": "Billing cycle start day (1-28, day cost this month resets)",
+          "tax_percent": "Taxes/fees percent added on top (0 = none; entered prices exclude tax)",
+          "summer_start_month": "Seasonal: summer starts in month (1-12)",
+          "winter_start_month": "Seasonal: winter starts in month (1-12)",
+          "summer_import_price_per_kwh": "Seasonal flat: summer price per kWh (0 = base price)",
+          "winter_import_price_per_kwh": "Seasonal flat: winter price per kWh (0 = base price)",
+          "summer_peak_price_per_kwh": "Seasonal time-of-use: summer peak price per kWh (0 = base)",
+          "summer_offpeak_price_per_kwh": "Seasonal time-of-use: summer off-peak price per kWh (0 = base)",
+          "winter_peak_price_per_kwh": "Seasonal time-of-use: winter peak price per kWh (0 = base)",
+          "winter_offpeak_price_per_kwh": "Seasonal time-of-use: winter off-peak price per kWh (0 = base)",
+          "high_power_threshold_w": "High-power alert threshold in watts (0 = off)",
+          "channel_1_name": "Channel 1 name (optional)",
+          "channel_2_name": "Channel 2 name (optional)",
+          "channel_3_name": "Channel 3 name (optional)",
+          "channel_4_name": "Channel 4 name (optional)"
         },
-        "description": "How often to poll the device. Default 10 seconds, the same as the community YAML workaround. One request per poll; longer intervals load the device less but give coarser energy totals.",
+        "description": "Poll interval: default 10 seconds, one request per poll. Cost: set up your rate plan here like the MyEyedro cloud bill profile — flat price, time-of-use peak/off-peak, or tiered — using the rates on your electric bill, plus an optional fixed daily charge, billing cycle start day, taxes/fees percent (entered prices are assumed to exclude tax), and optional summer/winter seasonal prices entered from your bill or utility website; cost is calculated locally and adds Cost per hour / today / this month and Current rate sensors. Or leave prices at 0 and use Home Assistant's Energy dashboard cost instead — your choice. Threshold: adds a High power binary sensor and fires eyedro_high_power events for automations. Channel names rename that channel's entities.",
         "title": "PowerEye options"
+      }
+    }
+  },
+  "selector": {
+    "rate_plan_type": {
+      "options": {
+        "flat": "Flat — one price",
+        "time_of_use": "Time-of-use — peak / off-peak",
+        "tiered": "Tiered — first kWh cheaper/dearer"
       }
     }
   }

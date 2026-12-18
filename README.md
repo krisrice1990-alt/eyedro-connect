@@ -25,7 +25,12 @@ Built for the Wi-Fi/Ethernet electricity monitors that expose the local
 | Business models EB-EW-E2 / EB-EW-E3 | Should work |
 
 Not supported: flow meters, temperature monitors, and non-Wi-Fi wireless
-mesh models, which do not expose this local API.
+mesh models. Temperature/flow devices answer `/getdata` with different
+row shapes (centi-Kelvin / cumulative pulse counts), but the exact field
+order and scaling are not documented well enough to implement safely
+without hardware to test against, so PowerEye rejects them rather than
+guessing. Reports with a captured `/getdata` response from such a device
+would change that.
 
 ## How it works
 
@@ -131,6 +136,61 @@ Energy totals survive Home Assistant restarts. Time when the device or
 Home Assistant is offline is **not** counted as consumption or export —
 the totals simply pause and resume.
 
+Optional entities, created only when you set them up in the
+integration **options** (Settings → Devices & services → PowerEye →
+Configure) — the local equivalents of the MyEyedro cloud bill, alert,
+and naming features, calculated on your own network:
+
+- **Cost per hour / Cost today / Cost this month / Current rate** — the MyEyedro
+  cloud bill calculation, built into the integration and calculated
+  locally. Set up your **rate plan** in options from your electric
+  bill (the cloud portal does not pull rates automatically either —
+  you type them in there too):
+  - **Flat** — one electricity price per kWh (for example `0.145`
+    for 14.5 cents/kWh).
+  - **Time-of-use** — peak and off-peak prices, peak start/end hour
+    (local time), optional weekends all off-peak. Each poll is
+    priced at the rate active at that time.
+  - **Tiered** — first X kWh each billing cycle at the flat price,
+    above that at the tier-2 price; the tier counter resets with
+    the billing cycle and survives restarts.
+  - Optional **seasonal prices** for flat and time-of-use plans:
+    summer runs from the summer start month until the winter start
+    month, winter the rest of the year; a seasonal price above `0`
+    overrides the matching base price. Enter summer/winter rates
+    from your bill or utility website — no rate presets are baked
+    in, because published rates change and would go stale. Tiered
+    plans always use the base prices.
+  - Optional **fixed daily charge** (the bill's basic/service
+    charge) added once per day, an optional **billing cycle start
+    day** (1–28) so cost this month and the tier counter reset on
+    your bill date instead of the 1st, optional **taxes/fees
+    percent** added on top of the net energy cost plus daily
+    charge (entered prices are assumed to **exclude** tax — leave
+    it `0` if your rates already include it), and an optional
+    **export price** crediting exported energy: blank means the
+    current import price (net metering), `0` means no credit.
+  - **Current rate** shows the price per kWh in effect right now
+    under your plan (including taxes/fees percent), with plan type
+    and next change time attributes — usable on cards, in
+    automations, or as the Energy dashboard price entity.
+  Cost today resets at local midnight, cost this month on the
+  billing cycle start day, and both survive restarts. Currency
+  follows Home Assistant's configured currency. Changing rates
+  does not rewrite cost already counted. **Or skip all of this**: leave prices at `0`, no cost
+  sensors are created, and use Home Assistant's Energy dashboard
+  cost setup instead — your choice. The in-integration sensors
+  exist for cards and automations either way.
+- **High power** (binary sensor) — set a **high-power alert
+  threshold** in watts. It turns on above the threshold and off 5%
+  below it (no flapping), and crossing fires an `eyedro_high_power`
+  event (clearing fires `eyedro_high_power_cleared`) for notification
+  automations. The device going offline/returning fires
+  `eyedro_device_offline` / `eyedro_device_online`.
+- **Channel names** — name each channel in options (for example
+  "Kitchen", "Solar"). That channel's entities rename to match;
+  unique IDs never change and existing entity IDs/history are kept.
+
 One diagnostic entity:
 
 - **Last successful update** (timestamp, in the device's Diagnostic
@@ -222,6 +282,17 @@ browser/app once. On YAML-mode dashboards, also add
 `/eyedro-static/eyedro-card.js` as a **module** resource in your
 dashboard YAML — storage-mode dashboards (the default) need no
 resource step.
+
+## History and reports
+
+There is no separate history store in this integration, on purpose:
+Home Assistant's recorder already keeps long-term statistics for every
+sensor here, the Energy dashboard graphs day/week/month/year from
+them, and the bundled card shows today by the hour. That covers what
+the MyEyedro cloud history/reports do, without duplicating years of
+data inside the integration. History starts when you install — the
+cloud's past data cannot be imported locally, because the device
+itself only reports the present moment.
 
 ## Energy dashboard
 
