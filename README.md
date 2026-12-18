@@ -1,3 +1,5 @@
+<img src="custom_components/eyedro/brand/logo.png" alt="Eyedro" width="520">
+
 # Eyedro for Home Assistant
 
 <!-- ha-marketplace:exclude-start -->
