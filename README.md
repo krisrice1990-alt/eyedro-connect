@@ -2,6 +2,7 @@
 
 <!-- ha-marketplace:exclude-start -->
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=krisrice1990-alt&repository=eyedro-connect&category=integration)
+[![Downloads](https://img.shields.io/github/downloads/krisrice1990-alt/eyedro-connect/total.svg)](https://github.com/krisrice1990-alt/eyedro-connect/releases)
 <!-- ha-marketplace:exclude-end -->
 
 A Home Assistant custom integration for Eyedro electricity monitors, using

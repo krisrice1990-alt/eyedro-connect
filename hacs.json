@@ -1,1 +1,8 @@
-{"homeassistant":"2024.11.0","name":"Eyedro","render_readme":true}
+{
+  "homeassistant": "2024.11.0",
+  "name": "Eyedro",
+  "render_readme": true,
+  "zip_release": true,
+  "filename": "eyedro.zip",
+  "hide_default_branch": true
+}
