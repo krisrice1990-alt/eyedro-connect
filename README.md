@@ -1,8 +1,8 @@
 # Eyedro for Home Assistant
 
 <!-- ha-marketplace:exclude-start -->
-[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=krisrice1990-alt&repository=eyedro-connect&category=integration)
-[![Downloads](https://img.shields.io/github/downloads/krisrice1990-alt/eyedro-connect/total.svg)](https://github.com/krisrice1990-alt/eyedro-connect/releases)
+[![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=krisrice1990-alt&repository=eyedro&category=integration)
+[![Downloads](https://img.shields.io/github/downloads/krisrice1990-alt/eyedro/total.svg)](https://github.com/krisrice1990-alt/eyedro/releases)
 <!-- ha-marketplace:exclude-end -->
 
 A Home Assistant custom integration for Eyedro electricity monitors, using
@@ -52,7 +52,7 @@ integration will try 80, then 8080, and remember which one worked.
 
 1. In Home Assistant, open **Settings → Marketplace**, then the
    three-dot menu → **Custom repositories**.
-2. Add `https://github.com/krisrice1990-alt/eyedro-connect`, category
+2. Add `https://github.com/krisrice1990-alt/eyedro`, category
    **Integration**.
 3. Install **Eyedro**, then restart Home Assistant.
 4. Go to **Settings → Devices & services → Add integration → Eyedro**.

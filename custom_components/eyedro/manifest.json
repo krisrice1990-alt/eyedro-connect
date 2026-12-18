@@ -18,10 +18,10 @@
     "frontend",
     "http"
   ],
-  "documentation": "https://github.com/krisrice1990-alt/eyedro-connect",
+  "documentation": "https://github.com/krisrice1990-alt/eyedro",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/krisrice1990-alt/eyedro-connect/issues",
+  "issue_tracker": "https://github.com/krisrice1990-alt/eyedro/issues",
   "requirements": [],
   "version": "0.2.2"
 }
