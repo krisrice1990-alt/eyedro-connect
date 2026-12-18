@@ -56,8 +56,8 @@ integration will try 80, then 8080, and remember which one worked.
    three-dot menu → **Custom repositories**.
 2. Add `https://github.com/krisrice1990-alt/powereye`, category
    **Integration**.
-3. Install **Eyedro**, then restart Home Assistant.
-4. Go to **Settings → Devices & services → Add integration → Eyedro**.
+3. Install **PowerEye**, then restart Home Assistant.
+4. Go to **Settings → Devices & services → Add integration → PowerEye**.
 
 ### Manual
 
@@ -72,7 +72,7 @@ integration will try 80, then 8080, and remember which one worked.
    `config/custom_components/eyedro/eyedro/manifest.json`, and do not copy
    only the files inside `eyedro` loose into `custom_components`.
 5. Restart Home Assistant.
-6. Go to **Settings → Devices & services → Add integration → Eyedro**.
+6. Go to **Settings → Devices & services → Add integration → PowerEye**.
 
 Marketplace above is easier and does all of this for you.
 <!-- ha-marketplace:exclude-end -->
@@ -85,7 +85,7 @@ Marketplace above is easier and does all of this for you.
    for the config entry; if the address does change, use **Reconfigure**
    and the existing device, entities, history, and energy totals are kept.
 2. In Home Assistant: **Settings → Devices & services → Add integration →
-   Eyedro**.
+   PowerEye**.
 3. Enter only the hostname or IP address — for example `192.168.1.50` or
    `eyedro.local`. Do not include `http://`, a path, or a port in the host
    field. Leave the port empty unless you know it.
@@ -173,7 +173,7 @@ and the card is there.
 1. Open the dashboard you want it on and tap **Edit dashboard**
    (pencil icon, top right).
 2. Tap **Add card**.
-3. Pick **Eyedro** from the card list.
+3. Pick **PowerEye** from the card list.
 4. In the card editor, pick your **Design** from the dropdown.
 5. Tap **Save**. The card finds your Eyedro readings by itself.
 
@@ -203,7 +203,7 @@ To point a card at a specific unit, open its editor and fill in
 **Which Eyedro** with the start of that unit's entity ids (for
 example `sensor.solar_`), or set the entity overrides there.
 Entity ids are listed under **Settings → Devices & services →
-Eyedro**.
+PowerEye**.
 
 **YAML instead (optional):**
 
@@ -263,8 +263,8 @@ internet.
 If anything misbehaves, these two files are what fixes it. Both come
 from the same menu, no YAML, no restart:
 
-1. In Home Assistant: **Settings → Devices & services → Eyedro**.
-2. Open the **three-dot menu** (top right, or next to the Eyedro entry)
+1. In Home Assistant: **Settings → Devices & services → PowerEye**.
+2. Open the **three-dot menu** (top right, or next to the PowerEye entry)
    and tap **Enable debug logging**.
 3. Wait **1–2 minutes**, or do whatever makes the problem happen.
 4. Same menu → **Disable debug logging**. Home Assistant then offers
