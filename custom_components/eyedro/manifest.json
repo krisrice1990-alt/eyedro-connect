@@ -1,6 +1,6 @@
 {
   "domain": "eyedro",
-  "name": "Eyedro",
+  "name": "PowerEye",
   "after_dependencies": [
     "lovelace"
   ],
@@ -18,10 +18,10 @@
     "frontend",
     "http"
   ],
-  "documentation": "https://github.com/krisrice1990-alt/eyedro",
+  "documentation": "https://github.com/krisrice1990-alt/powereye",
   "integration_type": "device",
   "iot_class": "local_polling",
-  "issue_tracker": "https://github.com/krisrice1990-alt/eyedro/issues",
+  "issue_tracker": "https://github.com/krisrice1990-alt/powereye/issues",
   "requirements": [],
   "version": "0.2.2"
 }
